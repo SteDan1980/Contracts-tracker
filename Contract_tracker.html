@@ -1,0 +1,784 @@
+
+<!-- saved from url=(0075)file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html# -->
+<html lang="en"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"><script type="text/javascript">
+        var gk_isXlsx = false;
+        var gk_xlsxFileLookup = {};
+        var gk_fileData = {};
+        function filledCell(cell) {
+          return cell !== '' && cell != null;
+        }
+        function loadFileData(filename) {
+        if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
+            try {
+                var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
+                var firstSheetName = workbook.SheetNames[0];
+                var worksheet = workbook.Sheets[firstSheetName];
+
+                // Convert sheet to JSON to filter blank rows
+                var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
+                // Filter out blank rows (rows where all cells are empty, null, or undefined)
+                var filteredData = jsonData.filter(row => row.some(filledCell));
+
+                // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
+                var headerRowIndex = filteredData.findIndex((row, index) =>
+                  row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
+                );
+                // Fallback
+                if (headerRowIndex === -1 || headerRowIndex > 25) {
+                  headerRowIndex = 0;
+                }
+
+                // Convert filtered JSON back to CSV
+                var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
+                csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
+                return csv;
+            } catch (e) {
+                console.error(e);
+                return "";
+            }
+        }
+        return gk_fileData[filename] || "";
+        }
+        </script>
+
+
+    
+    <title>Contract Tracker</title>
+    <style>
+        body { font-family: Arial, sans-serif; background-color: #f0f4f8; padding: 20px; color: #333; }
+        .header { text-align: center; margin-bottom: 20px; }
+        .cards { display: flex; justify-content: space-around; margin-bottom: 20px; }
+        .card { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); width: 20%; text-align: center; }
+        .search { display: flex; justify-content: center; margin-bottom: 20px; }
+        .add-form { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); margin-bottom: 20px; display: none; }
+        .add-form.active { display: block; }
+        table { width: 100%; border-collapse: collapse; background: white; border-radius: 10px; overflow: hidden; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        th, td { padding: 10px; text-align: left; border-bottom: 1px solid #ddd; }
+        th { background: #f0f4f8; cursor: pointer; }
+        .draft { background-color: #e0e0e0; }
+        .ongoing { background-color: lightyellow; }
+        .pending-closure { background-color: lightcoral; }
+        .closed { background-color: black; color: white; font-weight: bold; }
+        .near-deadline { background-color: yellow; }
+        .rest-critical { background-color: #ff0000; color: white; }
+        .actions a { margin-right: 5px; text-decoration: none; color: #333; }
+        .actions a:hover { color: #007bff; }
+        .editable { cursor: pointer; }
+        .editable:hover { background-color: #f0f0f0; }
+        .allocation { font-size: 12px; line-height: 1.5; }
+        select.inline-edit, input.inline-edit { width: 100%; padding: 5px; margin: 0; box-sizing: border-box; }
+    </style>
+    <script>
+        const TODAY = new Date(2025, 8, 25, 15, 42); // September 25, 2025, 03:42 PM EEST
+        const TODAY_SERIAL = Math.floor((TODAY - new Date(1970, 0, 1)) / 86400000) + 25569;
+        function excelToDate(serial) {
+            return new Date((serial - 25569) * 86400 * 1000);
+        }
+        function dateToExcel(date) {
+            return Math.floor((date - new Date(1970, 0, 1)) / 86400000) + 25569;
+        }
+        function sortTable(n) {
+            var table, rows, switching, i, x, y, shouldSwitch, dir, switchcount = 0;
+            table = document.getElementById("contractTable");
+            switching = true;
+            dir = "asc";
+            while (switching) {
+                switching = false;
+                rows = table.rows;
+                for (i = 1; i < (rows.length - 1); i++) {
+                    shouldSwitch = false;
+                    x = rows[i].getElementsByTagName("TD")[n + 1];
+                    y = rows[i + 1].getElementsByTagName("TD")[n + 1];
+                    if (dir == "asc") {
+                        if (x.innerHTML.toLowerCase() > y.innerHTML.toLowerCase()) {
+                            shouldSwitch = true;
+                            break;
+                        }
+                    } else if (dir == "desc") {
+                        if (x.innerHTML.toLowerCase() < y.innerHTML.toLowerCase()) {
+                            shouldSwitch = true;
+                            break;
+                        }
+                    }
+                }
+                if (shouldSwitch) {
+                    rows[i].parentNode.insertBefore(rows[i + 1], rows[i]);
+                    switching = true;
+                    switchcount++;
+                } else {
+                    if (switchcount == 0 && dir == "asc") {
+                        dir = "desc";
+                        switching = true;
+                    }
+                }
+            }
+        }
+        function toggleAddForm(editIndex = -1) {
+            var form = document.getElementById("addForm");
+            form.classList.toggle("active");
+            var button = document.getElementById("saveButton");
+            if (editIndex !== -1) {
+                button.innerHTML = "Save Changes";
+                var row = document.getElementById("contractTable").rows[editIndex];
+                document.getElementById("newContractNumber").value = row.cells[0].innerHTML;
+                document.getElementById("newProject").value = row.cells[1].innerHTML;
+                document.getElementById("newContractor").value = row.cells[2].innerHTML;
+                document.getElementById("newResponsible").value = row.cells[3].innerHTML;
+                document.getElementById("newStart").value = row.cells[4].innerHTML;
+                document.getElementById("newFinish").value = row.cells[5].innerHTML;
+                document.getElementById("newDescription").value = row.cells[6].innerHTML;
+                document.getElementById("newTotal").value = row.cells[7].innerHTML.split(' / ')[0].replace(/[$,]/g, '') || 0;
+                document.getElementById("newReceived").value = row.cells[7].innerHTML.split(' / ')[1].replace(/[$,]/g, '') || 0;
+                document.getElementById("newProcurementResponsible").value = row.cells[8].innerHTML;
+                document.getElementById("newStatus").value = row.className;
+                document.getElementById("newCategory").value = row.getAttribute('data-category') || "Construction";
+            } else {
+                button.innerHTML = "Add";
+                document.getElementById("newContractNumber").value = "";
+                document.getElementById("newProject").value = "";
+                document.getElementById("newContractor").value = "";
+                document.getElementById("newResponsible").value = "";
+                document.getElementById("newStart").value = "";
+                document.getElementById("newFinish").value = "";
+                document.getElementById("newDescription").value = "";
+                document.getElementById("newTotal").value = "";
+                document.getElementById("newReceived").value = "";
+                document.getElementById("newProcurementResponsible").value = "Tetiana";
+                document.getElementById("newStatus").value = "draft";
+                document.getElementById("newCategory").value = "Construction";
+            }
+            document.getElementById("editIndex").value = editIndex;
+        }
+        function addOrEditContract() {
+            var contractNumber = document.getElementById("newContractNumber").value;
+            var project = document.getElementById("newProject").value;
+            var contractor = document.getElementById("newContractor").value;
+            var responsible = document.getElementById("newResponsible").value;
+            var startDate = document.getElementById("newStart").value;
+            var finishDate = document.getElementById("newFinish").value;
+            var description = document.getElementById("newDescription").value;
+            var total = document.getElementById("newTotal").value;
+            var received = document.getElementById("newReceived").value || 0;
+            var procurementResponsible = document.getElementById("newProcurementResponsible").value;
+            var status = document.getElementById("newStatus").value;
+            var category = document.getElementById("newCategory").value;
+            if (contractNumber && project && contractor && responsible && startDate && finishDate && total && procurementResponsible && status) {
+                var table = document.getElementById("contractTable").getElementsByTagName('tbody')[0];
+                var editIndex = parseInt(document.getElementById("editIndex").value);
+                var startSerial = dateToExcel(new Date(startDate));
+                var finishSerial = dateToExcel(new Date(finishDate));
+                var rest = Math.max(0, finishSerial - TODAY_SERIAL);
+                var rowClass = status;
+                var progress = received ? ((parseFloat(received) / parseFloat(total)) * 100).toFixed(2) + '%' : '0.00%';
+                var html = `<td class="editable" onclick="editCell(this, 'text')">${contractNumber}</td>
+                            <td class="editable" onclick="editCell(this, 'text')">${project}</td>
+                            <td class="editable" onclick="editCell(this, 'text')">${contractor}</td>
+                            <td class="editable" onclick="editCell(this, 'select', ['Artem Dodonov', 'Kyrylo Serdyuk', 'Serhii Uksusov', 'Stepan Dmytriev'])">${responsible}</td>
+                            <td class="editable" onclick="editDate(this)">${startDate}</td>
+                            <td class="editable" onclick="editDate(this)">${finishDate}</td>
+                            <td>${rest}</td>
+                            <td class="editable" onclick="editCell(this, 'text')">${description}</td>
+                            <td class="editable" onclick="editCell(this, 'number')">${parseFloat(total).toLocaleString()}</td>
+                            <td class="editable" onclick="editCell(this, 'number')">${parseFloat(received).toLocaleString()}</td>
+                            <td class="editable" onclick="editCell(this, 'select', ['Tetiana', 'Danylo'])">${procurementResponsible}</td>
+                            <td class="editable" onclick="editCell(this, 'select', ['draft', 'ongoing', 'pending-closure', 'closed'])">${status}</td>
+                            <td class="actions"><a href="#" onclick="toggleAddForm(${editIndex !== -1 ? editIndex : table.rows.length})">✏️</a><a href="#" onclick="deleteRow(this)">🗑️</a></td>`;
+                if (editIndex !== -1) {
+                    table.rows[editIndex].innerHTML = html;
+                    table.rows[editIndex].className = rowClass;
+                    table.rows[editIndex].setAttribute('data-category', category);
+                } else {
+                    var newRow = table.insertRow();
+                    newRow.innerHTML = html;
+                    newRow.className = rowClass;
+                    newRow.setAttribute('data-category', category);
+                }
+                applyRowColor(table.rows[editIndex !== -1 ? editIndex : table.rows.length - 1], rest, status);
+                updateCards();
+                document.getElementById("addForm").classList.remove("active");
+            } else {
+                alert("Please fill all required fields!");
+            }
+        }
+        function editCell(cell, type, options = []) {
+            var row = cell.parentNode;
+            var currentValue = cell.innerHTML;
+            var input;
+            if (type === 'text' || type === 'number') {
+                input = document.createElement("input");
+                input.type = type;
+                input.value = type === 'number' ? currentValue.replace(/,/g, '') : currentValue;
+                input.className = "inline-edit";
+                if (type === 'number') input.step = "0.01";
+            } else if (type === 'select') {
+                input = document.createElement("select");
+                input.className = "inline-edit";
+                options.forEach(option => {
+                    var opt = document.createElement("option");
+                    opt.value = option;
+                    opt.text = option;
+                    if (option === currentValue) opt.selected = true;
+                    input.appendChild(opt);
+                });
+            }
+            input.onblur = function() {
+                var newValue = input.value;
+                if (newValue || type === 'select') {
+                    cell.innerHTML = type === 'number' ? parseFloat(newValue).toLocaleString() : newValue;
+                    if (cell.cellIndex === 5 || cell.cellIndex === 4) { // Start or Finish date
+                        updateRowData(row, row.cells[5].innerHTML);
+                    } else if (cell.cellIndex === 11) { // Status
+                        row.className = newValue;
+                        updateRowData(row, row.cells[5].innerHTML);
+                    } else if (cell.cellIndex === 10 || cell.cellIndex === 7 || cell.cellIndex === 8) { // Procurement Responsible, Total, Received
+                        updateCards();
+                    }
+                } else {
+                    cell.innerHTML = currentValue;
+                }
+            };
+            input.onkeypress = function(e) {
+                if (e.key === "Enter") {
+                    input.blur();
+                }
+            };
+            cell.innerHTML = "";
+            cell.appendChild(input);
+            input.focus();
+        }
+        function deleteRow(link) {
+            if (confirm("Are you sure you want to delete this contract?")) {
+                var row = link.parentNode.parentNode;
+                row.parentNode.removeChild(row);
+                updateCards();
+                renumberContracts();
+            }
+        }
+        function applyRowColor(row, rest, status) {
+            row.classList.remove("closed", "near-deadline");
+            if (rest < 30) {
+                row.cells[6].classList.add("rest-critical");
+            } else {
+                row.cells[6].classList.remove("rest-critical");
+            }
+            if (rest < 10 && rest > 0 && status !== "closed") {
+                row.classList.add("near-deadline");
+            }
+            if (status === "closed") {
+                row.classList.add("closed");
+            }
+        }
+        function updateCards() {
+            var table = document.getElementById("contractTable").getElementsByTagName('tbody')[0];
+            var rows = table.rows;
+            var totalContracts = rows.length;
+            var closed = 0;
+            var statusCount = {draft: 0, ongoing: 0, 'pending-closure': 0, closed: 0};
+            var engineerCount = {
+                "Artem Dodonov": 0,
+                "Kyrylo Serdyuk": 0,
+                "Serhii Uksusov": 0,
+                "Stepan Dmytriev": 0
+            };
+            var procurementCount = {
+                "Tetiana": 0,
+                "Danylo": 0
+            };
+            for (var i = 0; i < rows.length; i++) {
+                var status = rows[i].className;
+                statusCount[status] = (statusCount[status] || 0) + 1;
+                if (status === "closed") closed++;
+                var engineer = rows[i].cells[3].innerHTML;
+                var procurementResponsible = rows[i].cells[10].innerHTML;
+                if (status !== "closed" && ["Artem Dodonov", "Kyrylo Serdyuk", "Serhii Uksusov", "Stepan Dmytriev"].includes(engineer)) {
+                    engineerCount[engineer] = (engineerCount[engineer] || 0) + 1;
+                }
+                if (status !== "closed" && ["Tetiana", "Danylo"].includes(procurementResponsible)) {
+                    procurementCount[procurementResponsible] = (procurementCount[procurementResponsible] || 0) + 1;
+                }
+            }
+            var statusBreakdown = `Closed - ${statusCount.closed || 0}<br>Ongoing - ${statusCount.ongoing || 0}<br>Pending closure - ${statusCount['pending-closure'] || 0}<br>Draft - ${statusCount.draft || 0}`;
+            document.querySelectorAll(".card h3")[0].innerHTML = statusBreakdown;
+            var engineerBreakdown = Object.keys(engineerCount).map(engineer => `${engineer.split(' ')[1]} - ${engineerCount[engineer]}`).join('<br>');
+            document.querySelectorAll(".card h3")[1].innerHTML = engineerBreakdown;
+            var procurementBreakdown = Object.keys(procurementCount).map(person => `${person} - ${procurementCount[person]}`).join('<br>');
+            document.querySelectorAll(".card h3")[2].innerHTML = procurementBreakdown;
+        }
+        function searchTable() {
+            var input = document.getElementById("searchInput").value.toLowerCase();
+            var category = document.getElementById("categoryFilter").value;
+            var status = document.getElementById("statusFilter").value;
+            var table = document.getElementById("contractTable");
+            var rows = table.getElementsByTagName("tr");
+            for (var i = 1; i < rows.length; i++) {
+                var found = false;
+                var rowCategory = rows[i].getAttribute('data-category') || "Construction";
+                var rowStatus = rows[i].className;
+                for (var j = 0; j < rows[i].cells.length - 1; j++) {
+                    if (rows[i].cells[j].innerHTML.toLowerCase().indexOf(input) > -1) {
+                        found = true;
+                        break;
+                    }
+                }
+                rows[i].style.display = (found && (category === "All" || rowCategory === category) && (status === "All" || rowStatus === status)) ? "" : "none";
+            }
+        }
+        function editDate(cell) {
+            var row = cell.parentNode;
+            var currentDate = cell.innerHTML;
+            var input = document.createElement("input");
+            input.type = "date";
+            input.value = currentDate;
+            input.className = "inline-edit";
+            input.onblur = function() {
+                var newDate = input.value;
+                if (newDate) {
+                    cell.innerHTML = newDate;
+                    updateRowData(row, cell.cellIndex === 5 ? newDate : row.cells[5].innerHTML);
+                } else {
+                    cell.innerHTML = currentDate;
+                }
+            };
+            input.onkeypress = function(e) {
+                if (e.key === "Enter") {
+                    input.blur();
+                }
+            };
+            cell.innerHTML = "";
+            cell.appendChild(input);
+            input.focus();
+        }
+        function updateRowData(row, newFinishDate) {
+            var startDate = row.cells[4].innerHTML;
+            var startSerial = dateToExcel(new Date(startDate));
+            var finishSerial = dateToExcel(new Date(newFinishDate));
+            var rest = Math.max(0, finishSerial - TODAY_SERIAL);
+            row.cells[6].innerHTML = rest;
+            applyRowColor(row, rest, row.className);
+            updateCards();
+        }
+        function renumberContracts() {
+            var table = document.getElementById("contractTable").getElementsByTagName('tbody')[0];
+            var rows = table.rows;
+            for (var i = 0; i < rows.length; i++) {
+                rows[i].cells[0].innerHTML = i + 1;
+            }
+        }
+        window.onload = function() {
+            var table = document.getElementById("contractTable").getElementsByTagName('tbody')[0];
+            var rows = table.rows;
+            for (var i = 0; i < rows.length; i++) {
+                var finishDate = new Date(rows[i].cells[5].innerHTML);
+                var finishSerial = dateToExcel(finishDate);
+                var rest = finishSerial - TODAY_SERIAL;
+                applyRowColor(rows[i], rest, rows[i].className);
+            }
+            updateCards();
+        };
+    </script>
+</head>
+<body>
+    <div class="header">
+        <h1>Contract Tracker</h1>
+        <p>Manage and monitor your construction contracts</p>
+        <button onclick="toggleAddForm()" style="background: #007bff; color: white; padding: 10px; border: none; border-radius: 5px; cursor: pointer;">+ Add Contract</button>
+    </div>
+    <div class="cards">
+        <div class="card">Contracts by Status<br><h3 class="allocation">Closed - 1<br>Ongoing - 23<br>Pending closure - 0<br>Draft - 2</h3></div>
+        <div class="card">Contracts by Engineers<br><h3 class="allocation">Dodonov - 8<br>Serdyuk - 8<br>Uksusov - 3<br>Dmytriev - 6</h3></div>
+        <div class="card">Contracts by Procurement Responsible<br><h3 class="allocation">Tetiana - 4<br>Danylo - 21</h3></div>
+    </div>
+    <div class="search">
+        <input type="text" id="searchInput" onkeyup="searchTable()" placeholder="Search contracts, contractors, or responsible persons..." style="width: 60%; padding: 10px; border-radius: 5px; border: 1px solid #ddd;">
+        <select id="categoryFilter" onchange="searchTable()" style="margin-left: 10px; padding: 10px; border-radius: 5px; border: 1px solid #ddd;">
+            <option value="All">All Categories</option>
+            <option value="Construction">Construction</option>
+            <option value="Author&#39;s supervision">Author's supervision</option>
+            <option value="Technical supervision">Technical supervision</option>
+            <option value="Others">Others</option>
+        </select>
+        <select id="statusFilter" onchange="searchTable()" style="margin-left: 10px; padding: 10px; border-radius: 5px; border: 1px solid #ddd;">
+            <option value="All">All Status</option>
+            <option value="closed">Closed</option>
+            <option value="ongoing">Ongoing</option>
+            <option value="draft">Draft</option>
+            <option value="pending-closure">Pending closure</option>
+        </select>
+    </div>
+    <div id="addForm" class="add-form">
+        <h3>Add/Edit Contract</h3>
+        <form id="addContractForm">
+            <input type="hidden" id="editIndex" value="-1">
+            <input type="text" id="newContractNumber" placeholder="Contract №" style="width: 15%; padding: 5px; margin: 5px;" required=""><br>
+            <input type="text" id="newProject" placeholder="Project" style="width: 15%; padding: 5px; margin: 5px;" required=""><br>
+            <input type="text" id="newContractor" placeholder="Contractor" style="width: 15%; padding: 5px; margin: 5px;" required=""><br>
+            <select id="newResponsible" style="width: 15%; padding: 5px; margin: 5px;" required="">
+                <option value="Artem Dodonov">Artem Dodonov</option>
+                <option value="Kyrylo Serdyuk">Kyrylo Serdyuk</option>
+                <option value="Serhii Uksusov">Serhii Uksusov</option>
+                <option value="Stepan Dmytriev">Stepan Dmytriev</option>
+            </select><br>
+            <label>Start: <input type="date" id="newStart" style="width: 15%; padding: 5px; margin: 5px;" required=""></label><br>
+            <label>Finish: <input type="date" id="newFinish" style="width: 15%; padding: 5px; margin: 5px;" required=""></label><br>
+            <input type="text" id="newDescription" placeholder="Description" style="width: 15%; padding: 5px; margin: 5px;"><br>
+            <input type="number" id="newTotal" placeholder="Total, USD" style="width: 15%; padding: 5px; margin: 5px;" step="0.01" required=""><br>
+            <input type="number" id="newReceived" placeholder="Received, USD" style="width: 15%; padding: 5px; margin: 5px;" step="0.01"><br>
+            <select id="newProcurementResponsible" style="width: 15%; padding: 5px; margin: 5px;" required="">
+                <option value="Tetiana">Tetiana</option>
+                <option value="Danylo">Danylo</option>
+            </select><br>
+            <select id="newCategory" style="width: 15%; padding: 5px; margin: 5px;">
+                <option value="Construction">Construction</option>
+                <option value="Author&#39;s supervision">Author's supervision</option>
+                <option value="Technical supervision">Technical supervision</option>
+                <option value="Others">Others</option>
+            </select><br>
+            <select id="newStatus" style="width: 15%; padding: 5px; margin: 5px;">
+                <option value="draft">Draft</option>
+                <option value="ongoing">Ongoing</option>
+                <option value="pending-closure">Pending closure</option>
+                <option value="closed">Closed</option>
+            </select><br>
+            <button type="button" id="saveButton" onclick="addOrEditContract()" style="background: #28a745; color: white; padding: 10px; border: none; border-radius: 5px; cursor: pointer;">Add</button>
+            <button type="button" onclick="toggleAddForm()" style="background: #dc3545; color: white; padding: 10px; border: none; border-radius: 5px; cursor: pointer;">Cancel</button>
+        </form>
+    </div>
+    <table id="contractTable">
+        <thead>
+            <tr>
+                <th>Contract №</th>
+                <th onclick="sortTable(0)">Project</th>
+                <th onclick="sortTable(1)">Contractor</th>
+                <th onclick="sortTable(2)">Responsible</th>
+                <th>Start</th>
+                <th>Finish</th>
+                <th>Days Remaining</th>
+                <th>Description</th>
+                <th onclick="sortTable(7)">Total, USD</th>
+                <th onclick="sortTable(8)">Received, USD</th>
+                <th onclick="sortTable(9)">Procurement Responsible</th>
+                <th onclick="sortTable(10)">Status</th>
+                <th class="actions">Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            
+            <tr class="ongoing" data-category="Construction" style="">
+                <td class="editable" onclick="editCell(this, &#39;text&#39;)">10366857_1</td>
+                <td class="editable" onclick="editCell(this, &#39;text&#39;)">Spain</td>
+                <td class="editable" onclick="editCell(this, &#39;text&#39;)">Monolit-Center LLC</td>
+                <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Artem Dodonov</td>
+                <td class="editable" onclick="editDate(this)">2025-03-25</td>
+                <td class="editable" onclick="editDate(this)">2025-10-25</td>
+                <td>30</td>
+                <td class="editable" onclick="editCell(this, &#39;text&#39;)">Mircha</td>
+                <td class="editable" onclick="editCell(this, &#39;number&#39;)">1103422</td>
+                <td class="editable" onclick="editCell(this, &#39;number&#39;)">700395</td>
+                <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Danylo</td>
+                <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">ongoing</td>
+                <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(1)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td>
+            </tr>
+        <tr class="closed" data-category="Construction" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10285971_3</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">German</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Monolit-Center LLC</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Serhii Uksusov</td>
+                            <td class="editable" onclick="editDate(this)">2024-07-29</td>
+                            <td class="editable" onclick="editDate(this)">2025-08-31</td>
+                            <td class="rest-critical">0</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">/</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">824&nbsp;217</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">824&nbsp;217</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Danylo</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">closed</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(2)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr><tr class="ongoing" data-category="Construction" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10363923_2</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Spain</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Monolit-Center LLC</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Artem Dodonov</td>
+                            <td class="editable" onclick="editDate(this)">2025-03-17</td>
+                            <td class="editable" onclick="editDate(this)">2025-12-30</td>
+                            <td>96</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Odesa KG141</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">605&nbsp;353</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">185&nbsp;653</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Danylo</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">ongoing</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(4)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr><tr class="ongoing" data-category="Construction" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10285953_4</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">German</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">FGS LLC</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Serhii Uksusov</td>
+                            <td class="editable" onclick="editDate(this)">2025-08-10</td>
+                            <td class="editable" onclick="editDate(this)">2025-08-31</td>
+                            <td class="rest-critical">0</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Khmelnitska oblast</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">559&nbsp;229</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">549&nbsp;503</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Danylo</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">ongoing</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(5)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr><tr class="ongoing" data-category="Author&#39;s supervision" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10390675</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">KOREA-1 (NEXUS)</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Osnova LLC</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Serhii Uksusov</td>
+                            <td class="editable" onclick="editDate(this)">2025-05-16</td>
+                            <td class="editable" onclick="editDate(this)">2025-12-17</td>
+                            <td>83</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Sumy region design lots 1-7</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">63&nbsp;400</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">43&nbsp;000</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Danylo</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">ongoing</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(6)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr><tr class="ongoing" data-category="Construction" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10435762</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Korea-1 (NEXUS)</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">NK BUD LLC</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Stepan Dmytriev</td>
+                            <td class="editable" onclick="editDate(this)">2025-09-04</td>
+                            <td class="editable" onclick="editDate(this)">2025-12-17</td>
+                            <td>83</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Repairs in Sumy LOTs 1-4</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">600&nbsp;571</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">0</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Danylo</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">ongoing</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(7)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr><tr class="ongoing" data-category="Construction" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10443045</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Korea-1 (NEXUS)</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">AK ART-BUD LLC</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Stepan Dmytriev</td>
+                            <td class="editable" onclick="editDate(this)">2025-09-17</td>
+                            <td class="editable" onclick="editDate(this)">2025-12-17</td>
+                            <td>83</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Repairs in Shostka LOT 5</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">144&nbsp;855</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">0</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Danylo</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">ongoing</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(8)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr><tr class="ongoing" data-category="Construction" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10443046</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">KOREA-1 (NEXUS)</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">SP Dynasty</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Stepan Dmytriev</td>
+                            <td class="editable" onclick="editDate(this)">2025-09-17</td>
+                            <td class="editable" onclick="editDate(this)">2025-12-17</td>
+                            <td>83</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Repairs in Shostka LOT 6</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">138&nbsp;014</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">0</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Danylo</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">ongoing</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(9)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr><tr class="ongoing" data-category="Construction" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10444146</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Korea-1 (NEXUS)</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Vashmashbud LLC</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Kyrylo Serdyuk</td>
+                            <td class="editable" onclick="editDate(this)">2025-09-18</td>
+                            <td class="editable" onclick="editDate(this)">2025-12-17</td>
+                            <td>83</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Repairs in Kherson LOT 8</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">198&nbsp;733</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">0</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Danylo</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">ongoing</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(10)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr><tr class="ongoing" data-category="Construction" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10444147</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">KOREA-1  (NEXUS)</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">SP Dynasty LLC</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Kyrylo Serdyuk</td>
+                            <td class="editable" onclick="editDate(this)">2025-09-18</td>
+                            <td class="editable" onclick="editDate(this)">2025-12-17</td>
+                            <td>83</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Repairs in Kherson LOT 9</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">226&nbsp;196</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">0</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Danylo</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">ongoing</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(11)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr><tr class="ongoing" data-category="Construction" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10372649</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Spain</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Dmytriv PE</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Artem Dodonov</td>
+                            <td class="editable" onclick="editDate(this)">2025-04-02</td>
+                            <td class="editable" onclick="editDate(this)">2025-12-31</td>
+                            <td>97</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">AS Myrcha pilot school</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">11&nbsp;700</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">3&nbsp;900</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Danylo</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">ongoing</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(14)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr><tr class="ongoing" data-category="Construction" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10444146</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Korea-1 (NEXUS)</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Vashmashbud LLC</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Kyrylo Serdyuk</td>
+                            <td class="editable" onclick="editDate(this)">2025-09-18</td>
+                            <td class="editable" onclick="editDate(this)">2025-12-17</td>
+                            <td>83</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Repairs in Kherson LOT 8</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">198&nbsp;733</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">0</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Danylo</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">ongoing</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(15)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr><tr class="ongoing" data-category="Author&#39;s supervision" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10390675</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Spain</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Antyipour2007 LLC</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Stepan Dmytriev</td>
+                            <td class="editable" onclick="editDate(this)">2025-05-16</td>
+                            <td class="editable" onclick="editDate(this)">2025-12-17</td>
+                            <td>83</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Design for schools in Lviv, Lutsk, Novovolynsk, Vasylkiv, Ivankiv, Trostyanets</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">129&nbsp;474</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">31&nbsp;864</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Danylo</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">ongoing</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(13)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr><tr class="ongoing" data-category="Author&#39;s supervision" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10405026</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Korea-1 (NEXUS)</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">DM Proect LLC</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Kyrylo Serdyuk</td>
+                            <td class="editable" onclick="editDate(this)">2025-06-23</td>
+                            <td class="editable" onclick="editDate(this)">2025-12-17</td>
+                            <td>83</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Design for schools in Kherson region</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">1&nbsp;764</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">0</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Danylo</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">ongoing</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(13)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr><tr class="ongoing" data-category="Author&#39;s supervision" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10404898</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Korea-1 (NEXUS)</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">GOLUBNICHENKO PE</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Kyrylo Serdyuk</td>
+                            <td class="editable" onclick="editDate(this)">2025-06-23</td>
+                            <td class="editable" onclick="editDate(this)">2025-12-17</td>
+                            <td>83</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Design for schools in Kherson region</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">517,57</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">0</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Danylo</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">ongoing</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(14)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr><tr class="ongoing" data-category="Author&#39;s supervision" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10405078</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Korea-1 (NEXUS)</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">SAKARA PE </td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Kyrylo Serdyuk</td>
+                            <td class="editable" onclick="editDate(this)">2025-06-23</td>
+                            <td class="editable" onclick="editDate(this)">2025-12-17</td>
+                            <td>83</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Design for schools in Kherson region</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">1&nbsp;017</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">0</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Danylo</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">ongoing</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(15)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr><tr class="draft" data-category="Author&#39;s supervision" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10445851</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Korea-2</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">AS Kharkiv  LOT 9</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Artem Dodonov</td>
+                            <td class="editable" onclick="editDate(this)">2025-09-22</td>
+                            <td class="editable" onclick="editDate(this)">2026-06-11</td>
+                            <td>259</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">AS Kharkiv  LOT 9</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">4&nbsp;980</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">0</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Danylo</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">draft</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(16)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr><tr class="ongoing" data-category="Author&#39;s supervision" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10435760</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Korea-1 (NEXUS)</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Dmytriv PE</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Serhii Uksusov</td>
+                            <td class="editable" onclick="editDate(this)">2025-09-09</td>
+                            <td class="editable" onclick="editDate(this)">2025-12-17</td>
+                            <td>83</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Design Sumy SC</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">30&nbsp;000</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">0</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Tetiana</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">ongoing</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(17)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr><tr class="ongoing" data-category="Construction" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10431133</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Korea-2</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Osnova LLC</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Kyrylo Serdyuk</td>
+                            <td class="editable" onclick="editDate(this)">2025-08-22</td>
+                            <td class="editable" onclick="editDate(this)">2026-06-30</td>
+                            <td>278</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Project Dnipro SC</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">62&nbsp;250</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">0</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Tetiana</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">ongoing</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(18)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr><tr class="ongoing" data-category="Author&#39;s supervision" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10432016</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Korea-2</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Portal 21</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Artem Dodonov</td>
+                            <td class="editable" onclick="editDate(this)">2025-08-25</td>
+                            <td class="editable" onclick="editDate(this)">2026-06-30</td>
+                            <td>278</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Project  Kharkiv SC (L2)</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">6&nbsp;635</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">0</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Tetiana</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">ongoing</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(19)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr><tr class="ongoing" data-category="Construction" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10432001</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Korea-2</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Osnova LLC</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Artem Dodonov</td>
+                            <td class="editable" onclick="editDate(this)">2025-08-25</td>
+                            <td class="editable" onclick="editDate(this)">2026-06-30</td>
+                            <td class="">278</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Project  Kharkiv SC (L1, 3-8)</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">49&nbsp;110</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">0</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Tetiana</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">ongoing</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(20)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr><tr class="ongoing" data-category="Technical supervision" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10372533</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Spain</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Dmytriv PE</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Artem Dodonov</td>
+                            <td class="editable" onclick="editDate(this)">2025-04-02</td>
+                            <td class="editable" onclick="editDate(this)">2025-12-31</td>
+                            <td>97</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">TS Myrcha pilot school</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">12&nbsp;470</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">0</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Danylo</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">ongoing</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(21)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr><tr class="ongoing" data-category="Technical supervision" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10438805</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Korea-1 (NEXUS)</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Dmytriv PE</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Stepan Dmytriev</td>
+                            <td class="editable" onclick="editDate(this)">2025-09-08</td>
+                            <td class="editable" onclick="editDate(this)">2025-12-17</td>
+                            <td>83</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">TS Sumy LOTs 1-4</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">21&nbsp;000</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">0</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Danylo</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">ongoing</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(22)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr><tr class="ongoing" data-category="Technical supervision" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10427619</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Korea-1 (NEXUS)</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Dmytriv PE</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Kyrylo Serdyuk</td>
+                            <td class="editable" onclick="editDate(this)">2025-08-15</td>
+                            <td class="editable" onclick="editDate(this)">2025-12-17</td>
+                            <td>83</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">TS Kherson LOTs 8-9</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">9&nbsp;800</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">0</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Danylo</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">ongoing</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(23)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr><tr class="ongoing" data-category="Technical supervision" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10442788</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Korea-1 (NEXUS)</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Osnova LLC</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Stepan Dmytriev</td>
+                            <td class="editable" onclick="editDate(this)">2025-09-17</td>
+                            <td class="editable" onclick="editDate(this)">2025-12-17</td>
+                            <td>83</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">TS Shostka LOTs 5-6</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">8&nbsp;400</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">0</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Danylo</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">ongoing</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(24)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr><tr class="draft" data-category="Others" style=""><td class="editable" onclick="editCell(this, &#39;text&#39;)">10440658</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Korea-1 (NEXUS)</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">Talisman Service LLC</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Artem Dodonov&#39;, &#39;Kyrylo Serdyuk&#39;, &#39;Serhii Uksusov&#39;, &#39;Stepan Dmytriev&#39;])">Artem Dodonov</td>
+                            <td class="editable" onclick="editDate(this)">2025-09-11</td>
+                            <td class="editable" onclick="editDate(this)">2025-10-31</td>
+                            <td>36</td>
+                            <td class="editable" onclick="editCell(this, &#39;text&#39;)">DP201015 mainteinance</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">1&nbsp;223</td>
+                            <td class="editable" onclick="editCell(this, &#39;number&#39;)">0</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;Tetiana&#39;, &#39;Danylo&#39;])">Danylo</td>
+                            <td class="editable" onclick="editCell(this, &#39;select&#39;, [&#39;draft&#39;, &#39;ongoing&#39;, &#39;pending-closure&#39;, &#39;closed&#39;])">draft</td>
+                            <td class="actions"><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="toggleAddForm(25)">✏️</a><a href="file:///C:/Users/Danylo%20Stepanenko/Downloads/Contract_tracker%20(2).html#" onclick="deleteRow(this)">🗑️</a></td></tr></tbody>
+    </table>
+
+</body></html>
